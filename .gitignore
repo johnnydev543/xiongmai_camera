@@ -1,0 +1,24 @@
+# macOS
+.DS_Store
+
+# 專有韌體映像：體積大、非本專案可散布之物（可從裝置/官方鏡像取得）
+firmware/*.bin
+
+# 專有 binary 的反組譯輸出：體積大、可由韌體重新產生、授權敏感（勿公開散布）
+stock/decompiled/
+openipc/decompiled_majestic/
+
+# 解包／可重新產生的韌體檔案系統與 payload（體積大）
+stock/rootfs/
+stock/images/
+openipc/rootfs/
+openipc/rootfs.sqfs
+openipc/zip/
+
+# 上游 majestic-webui（MIT）：本身是獨立 git repo，可重新 clone，不納入本 repo
+openipc/majestic-webui-src/
+
+# 公開 repo：原廠 App 的反組譯虛擬碼與解碼設定（雄邁專有 binary 之逆向產物，
+# 勿公開散布；報告內文已附引用片段，可用 tools/ 從韌體自行重生）
+stock/key_functions/
+stock/jsons_dec/

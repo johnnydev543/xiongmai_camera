@@ -1,0 +1,77 @@
+op_command,handler_function(s),handler_class_or_source,evidence
+OPAlgConfig,"(ability/debug blk, near 0x22c1b8)",AI algorithm cfg (ability/debug handler),rtti
+OPAlgControl,"(ability/debug blk, near 0x22c1b8)",AI algorithm ctrl (ability/debug handler),rtti
+OPBreviaryPic,0x1f172c,CmdsControl (thumbnail),inline
+OPCloudFileGetDownloadState,0x18d218 0x1e558c,cloud file,inline
+OPCloudUpgradeGetBurnProgress,0x18d218 0x1e558c,cloud upgrade,inline
+OPCloudUpgradeStart,0x18d218,cloud upgrade,inline
+OPCloudUpgradeStop,0x18d218,cloud upgrade,inline
+OPCompressPic,0x200ae0,compress pic,inline
+OPConsumerProCmd,0x1f9f48,consumer,inline
+OPDefaultConfig,0x18d218 0x1c718c,config,inline
+OPDefaultConfigV2,0x1c718c,config,inline
+OPDelAppointRecord,0x1c718c,CmdsDevManage::OnSysManage,DAT
+OPDoorLockProCmd,0x1f6fac 0x1f7c68 0x1f80c4 0x1f8318,door lock,inline
+OPElecPTZControl,xmCmds_ElectronicPTZ.cpp,CElectronicPTZ,src
+OPFTPTest,0x18d218,net test,inline
+OPFeedBook,xmCmds_Feeder.cpp,CmdsFeeder,rtti/src
+OPFeedDefault,xmCmds_Feeder.cpp,CmdsFeeder,src-cluster
+OPFeedHistory,xmCmds_Feeder.cpp,CmdsFeeder,src-cluster
+OPFeedManual,xmCmds_Feeder.cpp,CmdsFeeder::FeederManual,rtti/src
+OPFeedMcuVer,xmCmds_Feeder.cpp,CmdsFeeder,rtti/src
+OPFeedPlay,xmCmds_Feeder.cpp,CmdsFeeder,rtti/src
+OPFeedVoice,xmCmds_Feeder.cpp,CmdsFeeder,src-cluster
+OPFeedVoiceList,xmCmds_Feeder.cpp,CmdsFeeder,src-cluster
+OPFileQuery,0x18d218 0x1fe4a0 0x1ffed0,record file query,inline
+OPFileTrans,xmCmds_Feeder.cpp,CmdsFeeder (file trans),src-cluster
+OPForceIframe,0x18d218,stream,inline
+OPGetOEMNetCfg,0x1b73e0,OEM net cfg,inline
+OPGunBallPtzLocateAdjust,sensor/PTZ-locate grp,GunBall PTZ locate adjust,src-cluster
+OPGunBallPtzLocateInit,sensor/PTZ-locate grp,GunBall PTZ locate init,src-cluster
+OPHorizontalTour,0x18d218 0x1c718c,PTZ tour,inline
+OPIntelAnalysePushImg,0x101158 0x101ff8 0x103e7c 0x1064e8,intel push,inline
+OPLogManager,0x18d218 0x1c718c,log,inline
+OPLogQuery,xmCmds_Infoload.cpp,CmdsSearcher (log query),rtti/src
+OPMachine,0x18d218 0x1c718c,CmdsDevManage / system switch,inline
+OPMailTest,0x18d218,net test,inline
+OPMonitor,0x16a264,CMonitor (live view),inline
+OPMultiCameraGet,0x1c718c,CmdsDevManage::OnSysManage,DAT
+OPMultiCameraSwitch,0x1c718c,CmdsDevManage::OnSysManage,inline
+OPNetFileContral,0x1c718c,CmdsDevManage (net file),rtti
+OPNetModeSwitch,0x18d218 0x1c718c,network,inline
+OPPTZControl,CConfigProcess,CConfigProcess (PTZ: preset/tour/menu),rtti
+OPPlayBack,0x16939c,playback,inline
+OPPtzAutoAdjust,0x1c718c,PTZ auto adjust,inline
+OPPtzLocate,sensor/PTZ-locate grp (near 0x18d218),PTZ locate,src-cluster
+OPRemoteCtrl,0x1f2834,CmdsControl::OnRemoteControl,inline
+OPRemoteSnap,0x1f1ee4,CmdsControl (snap),inline
+OPSCalendar,0x18d218 0x1ff1bc 0x1ff814,record calendar,inline
+OPSNAP,0x1f1ee4,CmdsControl::OnRemoteControl,DAT/rtti
+OPScaleTimesSwitch,0x18d218,sensor/zoom,inline
+OPScreenSwitchControl,0x1c718c,CmdsDevManage,inline
+OPSensorFLGet,0x18d218,sensor,inline
+OPSensorGet,0x18d218,sensor,inline
+OPSensorPrepare,0x18d218,sensor,inline
+OPSensorSwitch,0x18d218,sensor,inline
+OPSetDoubleled,0x1c718c,CmdsDevManage::OnSysManage,DAT/rtti
+OPSetOEMNetCfg,0x1c718c,CmdsDevManage::OnSysManage,rtti
+OPSetOSDInfo,OSD/NetFile handler,OSD info (net-file handler),src-cluster
+OPStartUpgradeReq,0x1e50c8,upgrade,inline
+OPStorageManager,0x18d218 0x1cb128,storage,inline
+OPSystemUpgrade,0x1e211c 0x1e2470 0x1e2bf8 0x1e37a8 0x1e713c 0x1e7374 0x1e7808,xmCmds_Upgrade.cpp,inline
+OPTDownloadData,xmCmds_Infoload.cpp,CmdsInfoload::OnDownloadData,rtti/src
+OPTUpData,xmCmds_Infoload.cpp,CmdsInfoload (upload),rtti/src
+OPTalk,0x169694,CMusicTalk (audio talk),inline
+OPTelnetControl,0x1f3050,CmdsControl::OnTelnetControl,inline
+OPTimeQuery,0x18d218 0x1c6da4,system switch,inline
+OPTimeSetting,0x18d218 0x1c718c,system switch,inline
+OPTimeSettingNoRTC,COpBase,COpBase (login/safety base),rtti
+OPTimesSwitch,0x18d218,sensor/zoom,inline
+OPTrans,xmCmds_Infoload.cpp,CmdsInfoload (BLE pair upload),rtti/src
+OPUTCTimeSetting,0x18d218 0x1c718c,system switch,inline
+OPUploadToCaps,0x1c718c,caps upload,inline
+OPVersionList,0x1e3d50,version,inline
+OPVersionRep,0x1e4668 0x1e7de0,version,inline
+OPVersionReq,0x18d218 0x1e4668 0x1e7de0,version,inline
+OPVoiceLightAlarm,0x1c718c,CmdsDevManage::OnSysManage,DAT
+OPWhiteLightControl,0x1c718c,CmdsDevManage::OnSysManage,rtti
