@@ -36,8 +36,9 @@
      irCutPin1: 8
      irCutPin2: 9
      backlightPin: 16     # 極性不對加 backlightInvert: true
+     irLightPwmChannel: pwm1  # 必填：IR 燈是 PWM 驅動；不加則燈不亮
    ```
-   > 這版 majestic 沒有 `enabled`/`autoNightGain`；日夜由預設 `switchBy: picture`（曝光狀態）自動判斷，`night_mode_source=4`、免校正。
+   > 預設日夜是 `switchBy: picture`（`night_mode_source=4`、曝光狀態、免校正）。這顆 SC401AI 即使全黑也沒在夜裡觸發（見 `docs/zh/OpenIPC_紅外線控制分析.md` §6）；若如此，請加增益門檻 `nightMode.autoNightGain`（這版確實有此鍵）——整數倍率,已驗證值 `autoNightGain: 8` / `autoDayGain: 4`（§6）。
    > 注意：放這裡會進入**每一個**你建的映像。你只建 G5SF 就沒問題；若要同一套原始碼出多板，改用方案 B。
 3. 建置（用官方 Docker 建置環境，省去裝 toolchain）：
    ```sh
@@ -64,6 +65,7 @@ nightMode:
   irCutPin1: 8
   irCutPin2: 9
   backlightPin: 16
+  irLightPwmChannel: pwm1
 YAML
     /etc/init.d/S95majestic restart
 fi

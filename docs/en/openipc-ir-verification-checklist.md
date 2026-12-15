@@ -137,10 +137,11 @@ nightMode:
   irCutPin1: 8
   irCutPin2: 9         # if the direction was reversed in Step 2, swap with irCutPin1
   backlightPin: 16     # IR LED enable; if the polarity was reversed in Step 3, add backlightInvert: true
+  irLightPwmChannel: pwm1  # REQUIRED: the IR lamp is PWM-driven (stock UsePWMNo:1); without it /night/duty returns -1 and the lamp never lights (hardware-verified 2026-12-15)
 YAML
 ```
 
-> Note: this build of majestic does **not** have the `enabled` / `autoNightGain` keys. Day/night is decided automatically by `switchBy` (default `picture`) using the sensor's exposure state, no calibration needed.
+> Note: the default day/night trigger is `switchBy: picture` (`night_mode_source=4`), deciding from the sensor's exposure state with no calibration. On this SC401AI that trigger did **not** fire even in full darkness (gain 21.5× at night, see Step 5 / the analysis report §6), so if the camera won't switch on its own, add the gain-based `nightMode.autoNightGain` — it **does** exist in this build (an earlier note here wrongly said it didn't). It is an integer × multiple and `autoDayGain` must be below it; `autoNightGain: 8` / `autoDayGain: 4` is verified on this camera (see analysis report §6).
 
 Restart majestic:
 
@@ -164,6 +165,7 @@ nightMode:
   irCutPin1: 8
   irCutPin2: 9
   backlightPin: 16
+  irLightPwmChannel: pwm1
   lightSensorPin: 15
   lightSensorInvert: false # fill in per the Step 1 result
 ```

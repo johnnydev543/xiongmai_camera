@@ -13,7 +13,7 @@ Xiongmai IVG-G5SF 網路攝影機（GOKE **GK7205V500**，ARM32，Sony **SC401AI
 
 ## 重點
 
-- **OpenIPC 的 IR-cut／日夜修法（實機驗證）。** OpenIPC 映像未附 `/etc/majestic.yaml`、overlay 全空，majestic 退回內建預設值，而預設值不含 G5SF 的 GPIO 腳位——IR-cut、紅外燈、日夜切換全失效。修法：在 `/etc/majestic.yaml` 補上 `nightMode.lightMonitor: true` + `irCutPin1: 8` / `irCutPin2: 9` / `backlightPin: 16` 後重啟 majestic。完整根因（靜態＋實機）見 [OpenIPC_紅外線控制分析.md](docs/zh/OpenIPC_紅外線控制分析.md)。
+- **OpenIPC 的 IR-cut／日夜修法（實機驗證）。** OpenIPC 映像未附 `/etc/majestic.yaml`、overlay 全空，majestic 退回內建預設值，而預設值不含 G5SF 的 GPIO 腳位——IR-cut、紅外燈、日夜切換全失效。修法：在 `/etc/majestic.yaml` 補上 `nightMode.lightMonitor: true` + `irCutPin1: 8` / `irCutPin2: 9` / `backlightPin: 16` / `irLightPwmChannel: pwm1`（IR 燈是 PWM 驅動）後重啟 majestic。這顆 SC401AI 的預設自動觸發在真正天黑時可能仍不切夜——用增益門檻 `autoNightGain` 可解決。完整根因（靜態＋實機，2026-12-15 目視驗證）見 [OpenIPC_紅外線控制分析.md](docs/zh/OpenIPC_紅外線控制分析.md)。
 - **原廠韌體安全發現。** UART 無密碼 root、`/etc/passwd` 內建 root 雜湊、NetIPTelnet 可達的 `system()` root RCE、主/隨機密碼派生機制、**可繞過的韌體簽章檢查**、僅做 CRC 的低階升級器。見 [韌體解析報告.md](docs/zh/韌體解析報告.md)。
 - **DVRIP 協定對照。** DVRIP（TCP 34567）全部 76 個 `OP*` 指令歸類到處理函式／類別。見 [DVRIP指令分派分析.md](docs/zh/DVRIP指令分派分析.md)。
 - **可送上游的腳位 patch。** 一列 GPIO 表與重產的 `ircut-pads.js`，用於把 G5SF 腳位貢獻回 `OpenIPC/wiki` 與 `OpenIPC/majestic-webui`。見 [OpenIPC_G5SF_webui_pinmap_patch.md](docs/zh/OpenIPC_G5SF_webui_pinmap_patch.md)。

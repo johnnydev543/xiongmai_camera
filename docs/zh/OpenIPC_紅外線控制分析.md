@@ -121,11 +121,12 @@ nightMode:
   irCutPin1: 8
   irCutPin2: 9         # 濾片方向反了就和 irCutPin1 對調
   backlightPin: 16     # 紅外燈致能；極性不對加 backlightInvert: true
+  irLightPwmChannel: pwm1  # 本板必填：IR 燈是 PWM 驅動（原廠 UsePWMNo:1）。不加則 /night/duty 回 -1、GPIO16 拉高燈也不亮（2026-12-15 實機驗證）
 ```
 
 重點（都在實機確認過）：
 - **`lightMonitor: true` 是關鍵**。它對應 WebUI「Automatic day/night」開關（原始碼 `ircut-check.js` 的 `monitor = on(nm.lightMonitor)`）。只設腳位但不開這個，`night_mode_source` 會停在 0（手動），只會在開機 exercise 一次。
-- **這版沒有 `enabled`、也沒有 `autoNightGain` 這些鍵**（那是從舊 binary 字串猜的，實機 schema 不吃）。日夜觸發由 `switchBy` 決定，預設 `picture` = 用感測器曝光狀態自動判斷，`night_mode_source=4`、免校正。
+- **預設日夜觸發是 `switchBy: picture`（`night_mode_source=4`）**：用感測器曝光（AE「用盡」）狀態判斷、免校正。⚠️ 但這顆 SC401AI 即使真正天黑也**沒**觸發（2026-12-15:增益衝到 21.5×,夜間卻一直沒自己切——見 §6),所以單靠自動模式可能整夜卡在白天。majestic 二進位**確實**吃 `nightMode.autoNightGain`(增益門檻觸發)與 legacy `minThreshold` / `maxThreshold`(原始 sensor 增益),可改用增益判斷;把 `autoNightGain` 設在你量到的白天與夜間增益之間。**單位已實機確認(2026-12-15):整數倍率(`8` = 8×),不是千分之一倍;且 `autoDayGain` 必須小於 `autoNightGain` 才形成遲滯帶。本機 `autoNightGain: 8` / `autoDayGain: 4` 可用(白天 ≈1.5×、夜間 ≈18–21×)。`night_mode_source` 維持 4 —— 增益帶是疊加在 automatic 模式上、不是取代:夜間在 AE 用盡*或*增益 ≥ `autoNightGain` 時觸發,增益 ≤ `autoDayGain` 時回日。** *(本報告先前草稿誤稱這版沒有 `autoNightGain` 鍵。)*
 - `irCut` 預設 `auto`、`backlight` 預設 `auto`，不必另寫。
 
 改完重啟：`/etc/init.d/S95majestic restart`。確認：
@@ -171,5 +172,6 @@ curl -s http://127.0.0.1/metrics | grep -vE '^#' | grep -E 'night_mode_source|ni
   - `night_mode_source` → **4**（自動曝光），log：`automatic day/night from the sensor's own exposure state (no calibration needed)`。
   - 開機 `ircut: exercising the filter once at start`，`ircut_drives_*` 有增加 → **GPIO8/9 驅動成功**；log **無** `not a pad this SoC can mux` → **8/9/16 的 pinmux 成功**（印證 §4.5 的靜態結論）。
 - **強制切夜測試（`/night/toggle`，runtime、可逆）**：切夜 → `night_enabled/ircut_enabled/picture_night` 全翻 1、`night_transitions_night_total`+1、`ircut_drives_night_total`+1、log `Change mode to NIGHT` 載入夜間 IQ；再 toggle 回日 → 全歸 0、`night_transitions_day_total`+1、log `Change mode to DAY`。**IR-cut 線圈兩個方向都成功驅動,且手動 toggle 後 `night_mode_source` 仍為 4(自動模式未被卡成手動)**。
-- **尚待肉眼確認（需遮光/入夜 + 手機鏡頭）**：IR-cut 濾片實際方向對不對、畫面是否轉黑白、紅外燈 GPIO16 是否真的點亮。極性若不對：IR-cut 對調 `irCutPin1/2`；紅外燈加 `backlightInvert: true`。
+- **入夜後肉眼確認（2026-12-15）**：強制切夜（`/night/on`)點亮了**紅外燈的紅光(肉眼可見的 850 nm)**,畫面轉**黑白**,且自動切換到一半時短暫出現**偏紅/洋紅色調——這正是 IR-cut 濾片已物理移到夜間位的直接證據**(IR 打進感光元件)。所以 IR-cut 方向正確(不需對調 `irCutPin1/2`)、紅外燈極性正確(不需 `backlightInvert`)。但紅外燈要先設 `irLightPwmChannel: pwm1` 才會亮——燈是 PWM 驅動(原廠 `UsePWMNo: 1`),只設 `backlightPin` 時 `/night/duty` 回 `-1`、燈不亮。
+- **自動觸發在夜裡沒啟動——需加增益門檻**:只用預設 `switchBy: picture` 時,真正入夜增益到 **21.5×(`night_auto_gain_milli` 21480)**、白天約 1.5×(1492),但 `night_auto_pending` 一直是 `0`、夜間始終沒自己切(這顆 SC401AI 從未送出自動監測器在等的 AE「用盡」訊號)。強制 `/night/on` 全程正常;要**無人值守**日夜自動,請加增益門檻 `nightMode.autoNightGain`。**當晚已實機驗證**:`autoNightGain: 8` + `autoDayGain: 4` 被接受(`night_day_threshold_milli` → 4000 = 4×,證實值是整數倍率、非千分之一倍),相機隨即在黑暗中正確維持夜間、並有明確的回日門檻。`night_mode_source` 維持 `4`(增益帶疊加在 automatic 模式上,不是切到 `source 2`);`source 2`「gain thresholds」是另一組 **legacy `minThreshold`/`maxThreshold`**(原始 sensor 增益單位),兩個都要設(`only one of min/maxThreshold is set; set both for threshold mode`)。
 - 附帶觀察：majestic 重寫 managed yaml 時出現 `video1: enabled: true`（第二路串流），與 IR 無關，如不需要可自行關掉。

@@ -36,8 +36,9 @@ Suitable when you only produce builds for G5SF.
      irCutPin1: 8
      irCutPin2: 9
      backlightPin: 16     # if polarity is wrong, add backlightInvert: true
+     irLightPwmChannel: pwm1  # required: the IR lamp is PWM-driven; without it the lamp never lights
    ```
-   > This version of majestic has no `enabled`/`autoNightGain`; day/night is decided automatically by the default `switchBy: picture` (exposure state), with `night_mode_source=4` and no calibration needed.
+   > Default day/night is `switchBy: picture` (`night_mode_source=4`, exposure state, no calibration). On the SC401AI this did not trigger at night even in full darkness (see `docs/en/openipc-ir-control-analysis.md` §6); if so, add the gain-based `nightMode.autoNightGain` (this build does have that key) — integer × multiple, verified value `autoNightGain: 8` / `autoDayGain: 4` (§6).
    > Note: putting it here means it goes into **every** image you build. If you only build G5SF, that is fine; if you want to produce multiple boards from the same source, use Option B instead.
 3. Build (use the official Docker build environment to skip installing a toolchain):
    ```sh
@@ -64,6 +65,7 @@ nightMode:
   irCutPin1: 8
   irCutPin2: 9
   backlightPin: 16
+  irLightPwmChannel: pwm1
 YAML
     /etc/init.d/S95majestic restart
 fi

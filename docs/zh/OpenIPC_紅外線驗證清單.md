@@ -137,10 +137,11 @@ nightMode:
   irCutPin1: 8
   irCutPin2: 9         # 步驟 2 若方向反了就和 irCutPin1 對調
   backlightPin: 16     # 紅外燈致能；步驟 3 若極性反了加 backlightInvert: true
+  irLightPwmChannel: pwm1  # 必填：IR 燈是 PWM 驅動（原廠 UsePWMNo:1）；不加則 /night/duty 回 -1、燈不亮（2026-12-15 實機驗證）
 YAML
 ```
 
-> 註：這版 majestic **沒有** `enabled` / `autoNightGain` 這些鍵。日夜由 `switchBy`（預設 `picture`）用感測器曝光狀態自動判斷，免校正。
+> 註：預設日夜觸發是 `switchBy: picture`（`night_mode_source=4`），用感測器曝光狀態判斷、免校正。但這顆 SC401AI 即使全黑也**沒**觸發(夜間增益 21.5×,見步驟 5／分析報告 §6),所以相機若不自己切,請加增益門檻 `nightMode.autoNightGain`——這版**確實有**此鍵(先前此註誤稱沒有)。它是整數倍率、且 `autoDayGain` 須小於它;本機已驗證 `autoNightGain: 8` / `autoDayGain: 4`(見分析報告 §6)。
 
 重啟 majestic：
 
@@ -164,6 +165,7 @@ nightMode:
   irCutPin1: 8
   irCutPin2: 9
   backlightPin: 16
+  irLightPwmChannel: pwm1
   lightSensorPin: 15
   lightSensorInvert: false # 依步驟 1 結果填
 ```
