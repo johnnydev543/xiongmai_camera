@@ -1,0 +1,148 @@
+# 大華 DH-IPC-HFW2643M-A-IL2：OpenIPC 可行性分析
+
+*English: [dahua-hfw2643m-openipc-feasibility.md](../en/dahua-hfw2643m-openipc-feasibility.md)*
+
+> 僅用於作者自有裝置的安全研究與教育用途。分析日期：2026-12-15。
+
+## 結論
+
+| 問題 | 答案 | 依據 |
+|---|---|---|
+| SoC | **SigmaStar SSC378Q**（Infinity6C 系列） | 相機的 `getSystemInfo` 回傳 `processor=SSC378Q`（實機） |
+| 韌體平台 | **Kant**，跟原廠 `V3.120.0000000.21.R`（2026-05-14）是同一版 | `updateSerial=IPC-HFW2633M-A-IL`，對應 `IPC-HX2XXX-Kant` 韌體 |
+| Sensor | **SC530AI**（推論） | hwid 第 4 欄 `C8`，randomcpu 依 hwid 對照的結果 |
+| 韌體有加密嗎？ | **沒有**，整包都是明文 uImage，只有外層簽章 | 已自行解包驗證（見第 6 節） |
+| Secure Boot | **推測沒強制**：IPL 只提 Authenticate／CRC，沒看到強制 RSA 驗證 | IPL 字串含 `Verify CRC32`、`Authenticate image`，見第 6 節 |
+| OpenIPC 支援 Infinity6C 嗎？ | **支援**，majestic 串流可以用 | `br-ext-chip-sigmastar`：`ssc378qe`、`ssc377` 等 defconfig 都啟用 majestic |
+| OpenIPC 有 SC530AI 驅動嗎？ | **Infinity6C 上沒有**（GK7205V500／Goke 上有），但原廠韌體裡有可移植的模組 | `sigmastar-osdrv-infinity6c` 未含 SC530AI；原廠有 `sc530ai_MIPI.ko` + IQ（見第 6 節） |
+| 現在能刷嗎？ | **缺一步**：把 SC530AI 驅動和 IQ 移植到 OpenIPC；移植所需素材都在原廠韌體裡 | 見第 4、6 節 |
+
+> 前一版報告推測是 Axera AX620E，那是錯的。那個推論來自同型號的國際版（Monet／Hugo 平台），而你這台內銷版走的是不同的平台。
+
+## 1. 實機資訊
+
+用 `http://<相機IP>/cgi-bin/magicBox.cgi?action=getSystemInfo` 取得（序號已省略）：
+
+```
+deviceType=DH-IPC-HFW2643M-A-IL2
+hardwareVersion=1.00
+processor=SSC378Q
+updateSerial=IPC-HFW2633M-A-IL
+updateSerialCloudUpgrade=IPC-HFW2633M-A-IL:01:02:13:C8:62:00:01:10:01:00:00:4B0:00:00:00:00:00:01:00:00:100
+```
+
+- **型號對應**：`updateSerial` 是升級時用來比對韌體的型號。這台在韌體眼中就是 **IPC-HFW2633M-A-IL**。
+- **hwid 欄位**：
+  - 第 4 欄 `C8` 是 sensor 代碼，randomcpu 標為 SC530AI。
+  - 第 12 欄 `4B0` = 1200 MHz，是 CPU 時脈；其他機種的 `3E8` = 1000 MHz。
+  - 最後一欄 `100` = 256 MiB RAM。
+  - 第 5 欄是主板代碼，不是平台代碼。同樣是 Kant 平台，這台是 `62`，2443M-A-IL2 是 `66`。前一版報告把它當成平台代碼，那是錯的。
+
+## 2. 對應的原廠韌體
+
+**檔案**：`General_IPC-HX2XXX-Kant_MultiLang_PN_V3.120.0000000.21.R.260514.bin`（[韌體頁](https://dahua.randomcpu.com/firmware/general-ipc-hx2xxx-kant-multilang-pn-v3.120.0000000.21.r.260514.bin/)）
+
+- 46.5 MB，SHA-256 `7cac2fca263ce9a84f771edb106a62be373dc80f827a7fc7c6afdc43e3bf3629`
+- 版本和編譯日期跟你的相機完全一樣
+- 適用 4 個 hwid：IPC-HFW2633M-A-IL、IPC-HFW3633M-AS-IL、IPC-HUM7233M-LED-GHYK、IPC-HUM8233MP-LED-GHYK
+- randomcpu 的解析結果：SigmaStar Infinity6C、arm、**Linux 5.10.61**、**Signed, not encrypted**
+- 公開鏡像只在 archive.org（由 ENS Security 上傳），大華官方目錄裡沒有
+
+韌體內的映像配置（randomcpu 解析結果）：
+
+| 名稱 | 起點 | 終點 | 大小 | 映像 |
+|---|---|---|---|---|
+| ipl | 0x140000 | 0x1a0000 | 384 KB | `IPL.bin.img` |
+| ipl_cust | 0x1a0000 | 0x200000 | 384 KB | `IPL_CUST.bin.img` |
+| bootloader | 0x200000 | 0x300000 | 1 MB | `dhboot.bin.img` |
+| dtb | 0x1c00000 | 0x1d00000 | 1 MB | `dhdtb.bin.img` |
+| kernel | 0x1e00000 | 0x2100000 | 3 MB | `kernel.img` |
+| web | 0x2100000 | 0x2b00000 | … | … |
+
+位址已經超過 32 MB，IPL 又從 0x140000 開始，**推測是 SPI NAND**。OpenIPC 的 `ssc378qe_lite` 預設是 8 MB NOR，所以 flash 分區要另外處理。
+
+## 3. OpenIPC 對 Infinity6C 的支援（2026-12-15）
+
+- **defconfig**：`ssc377`、`ssc377d`、`ssc377de`、`ssc377qe`、`ssc378de`、`ssc378qe`（lite，另有部分 ultimate）。**沒有剛好叫 `ssc378q` 的設定**，最接近的是 `ssc378qe`。Q 和 QE 差在哪裡還沒查證，可以用 `ipctool` 確認。
+- **kernel**：5.10.61，跟原廠一樣，原廠的 DTB 和驅動參數比較容易對照。
+- **majestic**：有，RTSP 和網頁畫面都能用。
+- **sensor**：沒有 SC530AI。SigmaStar 的 sensor 驅動是 kernel module 加 IQ 檔（`/etc/sensors/<sensor>.bin`），要補上 SC530AI 的驅動和 IQ 才會有畫面。
+
+## 4. 還缺什麼
+
+| 項目 | 狀態 | 怎麼解決 |
+|---|---|---|
+| SC530AI 在 Infinity6C 上的驅動和 IQ | OpenIPC 沒有，**原廠韌體裡有** | 把原廠 `sc530ai_MIPI.ko` 綁的暫存器序列與 IQ 參數，改寫成 OpenIPC `sigmastar-osdrv-infinity6c` 的 sensor bin 格式；或貢獻回上游 |
+| Secure Boot | **推測沒強制**（待 UART 最終確認） | 見第 6 節；最終看 UART log 有沒有擋 U-Boot console |
+| GPIO：紅外燈、白光燈 | **已找到** | 見第 6 節：IR = GPIO13、白光 = GPIO14，active high |
+| IR-cut（ICR）腳位 | DTB 沒列，由 app 控 | 要時再從 `sonia` 和 `icr_para.bin` 反推 |
+| Flash 類型和分區 | **已確認**：SPI NAND，分區表見第 6 節 | — |
+| U-Boot console／刷機路徑 | 未知 | UART；OpenIPC 有 SigmaStar 的 TFTP 刷機流程 |
+
+## 6. Kant 韌體拆解結果（已確認）
+
+下載 `General_IPC-HX2XXX-Kant_…V3.120.0000000.21.R.260514.bin`（SHA-256 `7cac2fca…3629`，與資料庫一致）後，用 [`tools/dahua_fw_inspect.py`](../../tools/dahua_fw_inspect.py) 解包。全部 12 個成員都是 **明文 uImage**，沒有任何加密——跟國際版的 Monet（`SS` 加密）完全不同。
+
+### 分區與映像
+
+- Flash 是 **SPI NAND**（IPL 字串 `SPINAND=1 CHIP=infinity6c`、`QFN128 ESMT 2Gb DDR3`），DDR 256 MB。
+- 開機鏈：`IPL → IPL_CUST → dhboot(U-Boot) → kernel`，全部 SigmaStar 原生格式。
+- kernel 是 **Linux 5.10.61**，rootfs 是 **squashfs + xz**。
+- bootargs 的 mtd 分區（nand0，共約 128 MB）：
+
+  ```
+  mini-Boot 1280K / U-Boot 1792K / smc 1M / dgs 1M / hwid 768K / syslog 7M /
+  config 7M / backup 7M / updateflag 1M / dtb 1M / backdtb 1M / Kernel 3M /
+  web 10M / romfs 41M / backkernel 3M / backromfs 41M
+  ```
+
+  有 A/B 備援（backdtb／backkernel／backromfs），刷機可保留一份回退。
+
+### Secure Boot（初步判斷：沒強制）
+
+- IPL 內字串只有 `-Authenticate image`、`Verify CRC32 Header failed!`、`Verify CRC32 failed!`、`Checksum OK/NG`，看起來是 **CRC 完整性檢查**，不是強制的簽章驗證。
+- IPL 影像本體（`size` 欄位 `0x9a90`）之後是低 entropy 的 padding（2.6 bits/byte）加 `0xff`，**沒有附加的 RSA 簽章區塊**（Monet 的 `sign.img` 是 256 bytes；這裡的 `sign.img` 只有 128 bytes，且對應外層 OTA 而非 bootROM）。
+- 這跟雄邁 G5SF「簽章檢查可繞過」的結論類似，但 **最終要靠 UART** 看 BootROM 是否吃了 eFuse 裡的公鑰。在沒看到開機 log 前，當作「很可能可刷、但尚未證實」。
+
+### 燈光 GPIO（從 DTB `lampinfo` 取得）
+
+`lamp<n> = <type, gpio, active_level>`。同一份 DTB 裡各機種對照：
+
+| 機種（hwid） | lamp0 | lamp1 | 說明 |
+|---|---|---|---|
+| HUM7233M-LED / HUM8233MP-LED | `00 0d 01` | `01 0e 01` | 雙光：IR=GPIO13、白光=GPIO14 |
+| **IPC-HFW2633M-A-IL（你這台對應型號）** | `01 0e 01` | — | 韌體只綁一顆燈在 **GPIO14**，active high |
+
+- 可見 **IR 燈 = GPIO13、白光燈 = GPIO14，都是 active high**。
+- 注意：你的實體機是 `-IL2`（智能雙光），但韌體把它當成 `-IL`（單燈，只綁 GPIO14）。實機到底點亮幾顆燈、對應哪支腳，**要刷機前用 UART／實測確認**；DTB 已給出候選腳位 13／14。
+- IR-cut（日夜切換 ICR）不在 DTB 的 lampinfo，由 `/usr/bin/sonia` 搭配 `data/2Acfg/SSC37X_SC530AI_IPC-HFW2633M-A-IL/icr_para.bin` 控制。
+
+### SC530AI sensor（移植素材齊全）
+
+原廠韌體內有你這台專屬的整套 sensor 支援，這是刷 OpenIPC 最關鍵、也最難的一塊：
+
+- 核心驅動：`fs_user-x/lib/modules/sc530ai_MIPI.ko`（SigmaStar `mi_sensor` 介面）。
+- ISP 2A 調校：`fs_user-x/data/2Acfg/SSC37X_SC530AI_IPC-HFW2633M-A-IL/`，含 `isp_para.bin`、`ae_esAe_para.bin`、`awb_wgt_para.bin`、`icr_para.bin`（標頭寫 `ssc37x`、日期 2026-01-28）。
+- 另有同系多顆 sensor 的 `.ko`（sc533hai、sc431hai、sc430ai、sc835hai、sc830ai、sc223AP、SC200ai…），可當移植範本。
+
+把這組 `.ko` 的暫存器初始化序列與 IQ 參數，改寫成 OpenIPC `sigmastar-osdrv-infinity6c` 的 sensor bin／ini 格式，就能讓 majestic 出圖。
+
+## 5. Monet 韌體分析（保留作參考）
+
+先前分析了國際版 2643M-A-IL4 的 Monet 韌體 `DH_IPC-HX2XXX-HB-Chou-Monet_MultiLang_PN_V3.120.0000000.16.R.260921.zip`（來自大華官方，SHA-256 `cfde6962…38ba3a`）。它跟你這台**不同平台**，結果放在這裡作為對照：
+
+- **主映像**：是 `SS\x01\x01` 加密容器。
+  - 結構是 4 bytes magic、32 bytes 摘要，padding 到 0x40，之後全是密文。
+  - entropy ≈ 7.997，本體長度 mod 16 = 2。
+  - 找不到 uImage、squashfs、DTB 的特徵碼。
+- **`web-x.squashfs.bin`**：是 magic 從 `PK` 改成 `DH` 的 ZIP，裡面有 `Install`、`check.img`（hwid 清單）、256 bytes 的 `sign.img`，以及網頁 squashfs。
+- **工具**：[`tools/dahua_fw_inspect.py`](../../tools/dahua_fw_inspect.py) 可以重現以上結果。
+
+## 來源
+
+- 相機實機 `magicBox.cgi?action=getSystemInfo`（使用者提供）
+- [IPC-HFW2633M-A-IL 裝置頁（randomcpu）](https://dahua.randomcpu.com/device/ipc-hfw2633m-a-il/)
+- [Kant V3.120.0000000.21.R 韌體頁](https://dahua.randomcpu.com/firmware/general-ipc-hx2xxx-kant-multilang-pn-v3.120.0000000.21.r.260514.bin/)
+- [Monet V3.120.0000000.16.R 韌體頁](https://dahua.randomcpu.com/firmware/dh-ipc-hx2xxx-hb-chou-monet-multilang-pn-v3.120.0000000.16.r.260921.zip/)
+- [OpenIPC/firmware](https://github.com/OpenIPC/firmware)（`br-ext-chip-sigmastar/`、`general/package/sigmastar-osdrv-infinity6c/`）
+- [OpenIPC/ipctool](https://github.com/OpenIPC/ipctool)（SC530AI 的 chip ID 是 `8e39`）

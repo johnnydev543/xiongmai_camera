@@ -30,6 +30,7 @@ Xiongmai IVG-G5SF 網路攝影機（GOKE **GK7205V500**，ARM32，Sony **SC401AI
 | OpenIPC IR 實機驗證清單 | [OpenIPC_紅外線驗證清單.md](docs/zh/OpenIPC_紅外線驗證清單.md) | [openipc-ir-verification-checklist.md](docs/en/openipc-ir-verification-checklist.md) |
 | OpenIPC G5SF WebUI 腳位 patch（上游） | [OpenIPC_G5SF_webui_pinmap_patch.md](docs/zh/OpenIPC_G5SF_webui_pinmap_patch.md) | [openipc-g5sf-webui-pinmap-patch.md](docs/en/openipc-g5sf-webui-pinmap-patch.md) |
 | OpenIPC fork／自維護指南 | [OpenIPC_fork_自維護指南.md](docs/zh/OpenIPC_fork_自維護指南.md) | [openipc-fork-maintenance-guide.md](docs/en/openipc-fork-maintenance-guide.md) |
+| 大華 HFW2643M-A-IL2（SigmaStar SSC378Q）：OpenIPC 可行性 | [大華_HFW2643M_OpenIPC可行性.md](docs/zh/大華_HFW2643M_OpenIPC可行性.md) | [dahua-hfw2643m-openipc-feasibility.md](docs/en/dahua-hfw2643m-openipc-feasibility.md) |
 
 ## 目錄結構
 
@@ -43,18 +44,20 @@ Xiongmai IVG-G5SF 網路攝影機（GOKE **GK7205V500**，ARM32，Sony **SC401AI
 
 ### `tools/`
 
-兩支皆吃 `argv` 的 `src dst` 參數、無硬編路徑。
+皆以 `argv` 傳入路徑、無硬編路徑。
 
 | 腳本 | 用途 |
 |---|---|
 | [uncramfs.py](tools/uncramfs.py) | 抽取 cramfs 影像（macOS 無 cramfs 工具時用）：`python3 tools/uncramfs.py <img> <outdir>` |
 | [xmfv_decode.py](tools/xmfv_decode.py) | 解碼 XMFV1001 混淆的 JSON（`/usr/jsons/*.json`）：`python3 tools/xmfv_decode.py <src_dir> <dst_dir>` |
+| [dahua_fw_inspect.py](tools/dahua_fw_inspect.py) | 檢查大華 V3 韌體：還原 `DH` magic 的 ZIP 並解開，或分析 `SS` 加密容器：`python3 tools/dahua_fw_inspect.py <fw.bin> [outdir]` |
 
 ### 不納入本 repo 的內容
 
 為了保持 repo 精簡、避免散布專有程式碼，以下以 `.gitignore` 排除。它們只在作者本機、而且**可重新產生**（報告有寫方法）：
 
 - **韌體映像**（`firmware/*.bin`）——可從裝置或 OpenIPC/xmupdates 鏡像取得。
+- **大華韌體與解包產物**（`dahua/firmware/`、`dahua/extract/`）——可從大華官方伺服器重新下載，網址見報告。
 - **反組譯虛擬碼**（`stock/decompiled/`、`openipc/decompiled_majestic/`）——用 `rea decompile-all <bin> --provider ghidra`（Ghidra 12.2）重產。
 - **解包的檔案系統**（`stock/rootfs/`、`stock/images/`、`openipc/rootfs/`、`openipc/rootfs.sqfs`、`openipc/zip/`）。
 - **原廠 `App` 的逆向虛擬碼與解碼設定**（`stock/key_functions/*.c`、`stock/jsons_dec/*.json`）——衍生自雄邁專有 binary；報告內文已附引用片段，`tools/xmfv_decode.py` 可重現解碼 JSON。

@@ -22,3 +22,7 @@ openipc/majestic-webui-src/
 # 勿公開散布；報告內文已附引用片段，可用 tools/ 從韌體自行重生）
 stock/key_functions/
 stock/jsons_dec/
+
+# 大華 (Dahua) 韌體與解包產物：專有、可從大華官方伺服器重新下載
+dahua/firmware/
+dahua/extract/
