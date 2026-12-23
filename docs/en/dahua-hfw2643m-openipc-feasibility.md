@@ -15,7 +15,7 @@
 | Secure Boot | ⚠️ **Confirmed on the device: enforced.** DH-Boot RSA-verifies the kernel/DTB, and there is no U-Boot console | UART boot log: `DH-BOOT_commonSwRsaVerify run successfully!` — see §7 |
 | Does OpenIPC support Infinity6C? | **Yes**, majestic streaming works | `br-ext-chip-sigmastar`: majestic is enabled in `ssc378qe`, `ssc377` and the other defconfigs |
 | Does OpenIPC have an SC530AI driver? | **Not on Infinity6C** (it has one on GK7205V500 / Goke), but the stock firmware ships a portable module | `sigmastar-osdrv-infinity6c` has no SC530AI; stock ships `sc530ai_MIPI.ko` + IQ (see §6) |
-| Flash it now? | ⚠️ **Heavily locked down.** Stock bootloader has no console, the kernel is signature-checked, and there is no UART shell. The only path is rewriting NAND via a CH341A ISP bridge, which lives or dies on the eFuse (the SC530AI driver is a lesser problem that only comes later) | see §7 |
+| Flash it now? | ⚠️ **Heavily locked down, but progress made.** The ISP is confirmed **reachable on the bench (eFuse not locked)**; however, with the flash not desoldered and only hand-held wiring, a **stable dump has not yet succeeded** (the SoC's boot access contends with the ISP on the SPI bus). Toolchain: Mac + OrbStack + CH341, no separate Linux box needed | see §7 |
 
 > The previous version of this report guessed Axera AX620E. That was wrong. The guess came from the international siblings of this model (Monet / Hugo platforms), and this China-market unit runs a different platform.
 
@@ -149,7 +149,7 @@ A row of 4 holes along the top edge of the board (above the `H5` / `JSP1` silksc
 
 ```
 U-Boot 2015.01-svn17416 (Aug 03 2025), Build: …Kant_linux…   Version: I6C#…
-[FLASH] mfr_id = 0xe5, dev_id = 0x71   128 MiB          ← ESMT SPI NAND 128MB
+[FLASH] mfr_id = 0xe5, dev_id = 0x71   128 MiB          ← Dosilicon DS35Q1GA SPI NAND 128MB (mfr 0xe5)
 DH-BOOT_commonSwRsaVerify run successfully!   ← appears 4×, RSA verification is running
 check secure dtb success                        ← the DTB is signature-checked too
 init lampinfo, get lamp0 pwmId [1], pinNum [14] ← white/IR LED = GPIO14 / PWM1 (single lamp)
@@ -184,11 +184,34 @@ sudo ./microsnander -m sigmastar -r backup.bin   # full backup (read-only, won't
 - **Flash detected** → ISP open → the eFuse is probably not blown → there is a path: back up, then write OpenIPC's U-Boot into the UBOOT partition (the boot log shows IPL_CUST loads U-Boot with **only `Checksum OK`, no RSA**, so replacing U-Boot should shed DH-Boot's RSA layer — to be verified after writing).
 - **No response** → ISP locked → the eFuse is almost certainly blown → OpenIPC is essentially impossible.
 
+### On-device ISP test results (2026-12-23)
+
+Actually tested with a CH341T (I2C mode) on the bench:
+
+**Toolchain (works on the Mac — no separate Linux box):** an **OrbStack** Linux VM (Apple Silicon = aarch64) + `orb usb attach` to pass the CH341 through, then a **privileged Docker container** running the official **`microsnander-linux-arm` static binary (runs natively on aarch64)**. Notes: OrbStack machines lack `CAP_MKNOD`, so the usbfs node must be `mknod`-ed inside the privileged container; the x86_64 binary under Rosetta **can't find the programmer**, so use the ARM build. The CH341T in I2C mode enumerates as `1a86:5512` and is treated as a CH341A.
+
+**✅ ISP is not locked (key positive result):** `0x49` answers, printing `SigmaStar ISP through the I2C ... at 0x49` — the SoC's ISP/debug interface is **not eFuse-locked**, and the flash bus can be driven. (Watch out: **SDA/SCL are easy to swap**; when reversed the whole bus reads `nothing answers`, and swapping fixes it.)
+
+**❌ But a stable dump has not yet succeeded:** every catch reads a *different* garbage flash ID — **never the real `e5/71`** — and re-reads are mostly `nothing answers`. The cause is that this is a **healthy, fast-booting board**:
+- the ISP window only appears briefly **at power-on** (needs continuous probing + a cold boot to catch);
+- after boot, **Linux's UART console drives the same two pins and fights the I2C**;
+- most importantly, the SoC is itself reading the flash to boot, so it **contends with the ISP's SPI reads on the same bus** → every read is a fragment.
+
+Adding **4.7k pull-ups** and, at power-on, **shorting the flash's DO(pin2)↔GND(pin4)** to fail the IPL load and hold the BootROM in ISP **did not fix it** (a hand-held short on the 0.5 mm WSON doesn't make reliable contact, and this BootROM may not stay in ISP after an IPL failure).
+
+**Flash chip:** ref **U2** = **Dosilicon `DS35Q1GA-1B`** (WSON-8, 1Gbit/128MB, JEDEC mfr `0xE5`, matching the boot log's `mfr_id=0xe5`).
+
+**Reliable paths to a clean dump:**
+1. **Soldered short:** solder a thin wire to DO(pin2) and to GND(pin4) and short the wire ends — far more reliable than tweezers (still bets on the BootROM holding).
+2. **Desolder and read directly (most reliable):** lift the WSON-8 and read the SPI-NAND directly with a test clip/socket + CH341, bypassing the ISP / boot window / console conflict entirely.
+
+**Summary update:** ISP open (eFuse not locked) is confirmed and the hardware flashing path exists; but no stable dump yet **without desoldering the flash / with only hand-held wiring**. Also, Secure Boot is still enforced — even if a write succeeds, whether OpenIPC's unsigned bootloader will *run* depends on the root of trust (whether the ROM verifies the IPL via eFuse), to be analyzed once a clean dump exists.
+
 **Caveats**
 - Usable bridge: the **CH341 family (CH341A / CH341T)**. The user has a **CH341T** board (WCH CH341T, with `5V/3.3` and `I2C/TTL` jumpers), which is enough for ISP: set the green jumper to **3.3V** and the yellow jumper to **I2C**; measure VCC-GND = 3.3V before touching the camera. The earlier **CH343 USB-TTL cannot** do this (plain serial, not an I2C bridge).
 - ⚠️ The voltage must be **3.3V**; 5V SDA/SCL will damage the SoC UART pins.
 - Wiring: board **SDA→camera TX**, **SCL→camera RX**, **GND→GND**; VCC left unconnected.
-- ⚠️ **Linux only:** `microsnander` talks to the programmer through Linux usbfs directly (**no driver, no libusb**); its README states Windows/macOS are unsupported. The SigmaStar ISP mode is **not in the Android app or web mode either** — only the Linux CLI. This host is macOS, so this step must run on a **Linux box or Raspberry Pi** (a VM would need USB passthrough, which is fiddly).
+- ⚠️ **Linux only:** `microsnander` talks to the programmer through Linux usbfs directly (**no driver, no libusb**); its README states Windows/macOS are unsupported, and the SigmaStar ISP mode is **not in the Android app or web mode either** — only the Linux CLI. But on macOS you don't need a separate Raspberry Pi — **OrbStack + a privileged Docker container + USB passthrough is proven to work** (see "On-device ISP test results" above).
 - No build needed — download the official **static binary**: x86_64 PC → [`microsnander-linux-x86_64`](https://github.com/OpenIPC/microsnander/releases/latest/download/microsnander-linux-x86_64); 32-bit ARM / Raspberry Pi → [`microsnander-linux-arm`](https://github.com/OpenIPC/microsnander/releases/latest/download/microsnander-linux-arm).
 - Verified on the bench (2026-12-23): with the CH341T jumpered to I2C it already enumerates on macOS as `1a86:5512` (CH341 programmer mode), which `microsnander` treats as a CH341A — usable. If the bridge does not answer on the first try, **power-cycle the camera** and retry (per the README).
 - Secondary fallback: some SigmaStar boot ROMs fall back to SD boot when the IPL is broken (requires shorting a flash pin), but this is undocumented for the SSC378Q and is riskier.

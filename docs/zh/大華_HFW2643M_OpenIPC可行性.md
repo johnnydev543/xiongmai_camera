@@ -15,7 +15,7 @@
 | Secure Boot | ⚠️ **實機確認：強制**。DH-Boot 對 kernel/DTB 做 RSA 驗證，且無 U-Boot console | UART 開機 log：`DH-BOOT_commonSwRsaVerify run successfully!`，見第 7 節 |
 | OpenIPC 支援 Infinity6C 嗎？ | **支援**，majestic 串流可以用 | `br-ext-chip-sigmastar`：`ssc378qe`、`ssc377` 等 defconfig 都啟用 majestic |
 | OpenIPC 有 SC530AI 驅動嗎？ | **Infinity6C 上沒有**（GK7205V500／Goke 上有），但原廠韌體裡有可移植的模組 | `sigmastar-osdrv-infinity6c` 未含 SC530AI；原廠有 `sc530ai_MIPI.ko` + IQ（見第 6 節） |
-| 現在能刷嗎？ | ⚠️ **鎖得很緊**。原廠 bootloader 無 console、kernel 強制簽章、UART 無 shell。唯一路徑是 CH341A 走 ISP bridge 改寫 NAND，成敗賭 eFuse（SC530AI 驅動是之後才會遇到的次要問題） | 見第 7 節 |
+| 現在能刷嗎？ | ⚠️ **鎖得很緊，但有進展**。ISP 已實機證實**可連（eFuse 未鎖）**；惟不拆 flash、手持接線下**穩定 dump 尚未成功**（SoC 開機與 ISP 搶 SPI 匯流排）。工具鏈：Mac + OrbStack + CH341，不需另一台 Linux | 見第 7 節 |
 
 > 前一版報告推測是 Axera AX620E，那是錯的。那個推論來自同型號的國際版（Monet／Hugo 平台），而你這台內銷版走的是不同的平台。
 
@@ -149,7 +149,7 @@ updateSerialCloudUpgrade=IPC-HFW2633M-A-IL:01:02:13:C8:62:00:01:10:01:00:00:4B0:
 
 ```
 U-Boot 2015.01-svn17416 (Aug 03 2025), Build: …Kant_linux…   Version: I6C#…
-[FLASH] mfr_id = 0xe5, dev_id = 0x71   128 MiB          ← ESMT SPI NAND 128MB
+[FLASH] mfr_id = 0xe5, dev_id = 0x71   128 MiB          ← Dosilicon DS35Q1GA SPI NAND 128MB（廠商碼 e5）
 DH-BOOT_commonSwRsaVerify run successfully!   ← 出現 4 次，RSA 驗證在跑
 check secure dtb success                        ← DTB 也被簽章檢查
 init lampinfo, get lamp0 pwmId [1], pinNum [14] ← 白/IR 燈 = GPIO14 / PWM1（單燈）
@@ -184,11 +184,34 @@ sudo ./microsnander -m sigmastar -r backup.bin   # 整顆備份（唯讀，不�
 - **偵測到 flash** → ISP 開 → eFuse 很可能沒燒 → 有路：備份後把 OpenIPC 的 U-Boot 寫進 UBOOT 分區（開機 log 顯示 IPL_CUST 載 U-Boot **只 `Checksum OK`、無 RSA**，故換掉 U-Boot 即可甩掉 DH-Boot 的 RSA 層——此點待寫入後驗證）。
 - **無回應** → ISP 被鎖 → 幾乎確定 eFuse 燒了 → OpenIPC 基本無解。
 
+### 實機 ISP 測試結果（2026-12-23）
+
+實際接 CH341T（I2C 模式）實測，重點如下。
+
+**工具鏈（Mac 上即可，不必另一台 Linux）**：用 **OrbStack** 的 Linux VM（Apple Silicon = aarch64）＋ `orb usb attach` 把 CH341 passthrough 進去，再用**特權 Docker 容器**跑官方 **`microsnander-linux-arm` 靜態檔（原生 aarch64 直接跑）**。注意：OrbStack 的 machine 無 `CAP_MKNOD`，usbfs 節點要在**特權容器**裡 `mknod` 補上；x86_64 檔在 Rosetta 下**找不到 programmer**，要用 ARM 版。CH341T 切 I2C 後枚舉為 `1a86:5512`、被當 CH341A。
+
+**✅ ISP 未被鎖（關鍵正面結果）**：`0x49` 有回應、印出 `SigmaStar ISP through the I2C ... at 0x49`——代表 SoC 的 ISP／debug 介面**沒被 eFuse 鎖死**，flash 匯流排驅動得到。（初次 **SDA/SCL 很容易接反**：接反時整條匯流排全 `nothing answers`，對調就通。）
+
+**❌ 但穩定 dump 尚未成功**：每次咬到讀回的 flash ID 都不同、**從未讀成 `e5/71`**；連讀多半是 `nothing answers`。原因是這顆**健康會開機**的板子：
+- ISP 窗口只在**上電瞬間**短暫出現（要連續探測＋冷啟動才咬得到）；
+- 開機後 **Linux 的 UART console 佔用同兩支腳、與 I2C 打架**；
+- 最關鍵——SoC 自己正讀 flash 開機，**與 ISP 的 SPI 讀取搶同一條匯流排** → 每次都讀到殘片。
+
+加 **4.7k 上拉**、以及上電瞬間**短接 flash 的 DO(pin2)↔GND(pin4)** 逼 IPL 失敗想讓 BootROM 停在 ISP——**都沒解決**（0.5mm WSON 手持短接接觸不穩，且該 BootROM 於 IPL 失敗後不一定持續停在 ISP）。
+
+**flash 晶片**：板號 **U2** ＝ **Dosilicon `DS35Q1GA-1B`**（WSON-8，1Gbit/128MB，廠商碼 `0xE5`，與開機 log `mfr_id=0xe5` 吻合）。
+
+**要拿到乾淨 dump 的可靠路徑**：
+1. **焊線短接**：在 DO(pin2)、GND(pin4) 各焊一條細線出來對短，比鑷子可靠（仍賭 BootROM 會停住）。
+2. **拆下直讀（最可靠）**：把這顆 WSON-8 拆下，用測試夾/燒錄座＋CH341 **直接讀 SPI-NAND**，完全繞過 ISP／開機窗口／console 衝突。
+
+**小結**：ISP 開啟（eFuse 未鎖）＝已證實，刷機硬體路徑成立；但在**不拆 flash、手持接線**下尚未取得穩定 dump。另，Secure Boot 強制仍在——就算寫得進去，OpenIPC 未簽名 bootloader 能否被執行仍取決於信任根（ROM 是否以 eFuse 驗 IPL），待有乾淨 dump 後再分析。
+
 **注意事項**
 - 可用的 bridge：**CH341 家族（含 CH341A / CH341T）**。使用者手上有一片 **CH341T** 板（WCH CH341T，附 `5V/3.3` 與 `I2C/TTL` 兩個跳線），足以做 ISP：綠跳線設 **3.3V**、黃跳線設 **I2C**；接相機前先量 VCC-GND = 3.3V。先前的 **CH343 USB-TTL 不能**做（純序列埠）。
 - ⚠️ 電壓務必 **3.3V**，5V 的 SDA/SCL 會燒 SoC UART 腳。
 - 接線：板 **SDA→相機 TX**、**SCL→相機 RX**、**GND→GND**，VCC 不接。
-- ⚠️ **只能在 Linux 跑**：`microsnander` 直接走 Linux usbfs（**不需驅動、不需 libusb**），官方明寫 **Windows／macOS 不支援**。SigmaStar ISP 模式**連 Android App 和 web 模式都不支援**，只有 Linux 命令列能跑。本機是 macOS，所以這一步必須在 **Linux 實體機或樹莓派** 上做（VM 要能 USB passthrough，較麻煩）。
+- ⚠️ **只能在 Linux 跑**：`microsnander` 直接走 Linux usbfs（**不需驅動、不需 libusb**），官方明寫 **Windows／macOS 不支援**；SigmaStar ISP 模式**連 Android App 和 web 模式都沒有**，只有 Linux 命令列能跑。但本機 macOS 不必另備樹莓派——**用 OrbStack + 特權 Docker + USB passthrough 已實測可行**（見上方「實機 ISP 測試結果」）。
 - 不用編譯，下載官方**靜態執行檔**即可：x86_64 PC → [`microsnander-linux-x86_64`](https://github.com/OpenIPC/microsnander/releases/latest/download/microsnander-linux-x86_64)；32-bit ARM／樹莓派 → [`microsnander-linux-arm`](https://github.com/OpenIPC/microsnander/releases/latest/download/microsnander-linux-arm)。
 - 實測（2026-12-23）：使用者的 CH341T 切到 I2C 後，在 macOS 上已枚舉為 `1a86:5512`（即 CH341 programmer 模式），`microsnander` 會當成 CH341A 處理，可用。bridge 第一次不回應時，**把相機斷電重上電**再試常會通（官方提示）。
 - 次要備案：部分 SigmaStar BootROM 在 IPL 損壞時會 fallback SD 開機（需短接 flash 腳），但 SSC378Q 無文件、風險較高。
