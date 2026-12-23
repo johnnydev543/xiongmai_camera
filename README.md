@@ -30,7 +30,6 @@ Every report exists in English (`docs/en/`) and Traditional Chinese (`docs/zh/`)
 | OpenIPC IR on-hardware verification checklist | [openipc-ir-verification-checklist.md](docs/en/openipc-ir-verification-checklist.md) | [OpenIPC_紅外線驗證清單.md](docs/zh/OpenIPC_紅外線驗證清單.md) |
 | OpenIPC G5SF WebUI pinmap patch (upstream) | [openipc-g5sf-webui-pinmap-patch.md](docs/en/openipc-g5sf-webui-pinmap-patch.md) | [OpenIPC_G5SF_webui_pinmap_patch.md](docs/zh/OpenIPC_G5SF_webui_pinmap_patch.md) |
 | OpenIPC fork / self-maintenance guide | [openipc-fork-maintenance-guide.md](docs/en/openipc-fork-maintenance-guide.md) | [OpenIPC_fork_自維護指南.md](docs/zh/OpenIPC_fork_自維護指南.md) |
-| Dahua HFW2643M-A-IL2 (SigmaStar SSC378Q): OpenIPC feasibility | [dahua-hfw2643m-openipc-feasibility.md](docs/en/dahua-hfw2643m-openipc-feasibility.md) | [大華_HFW2643M_OpenIPC可行性.md](docs/zh/大華_HFW2643M_OpenIPC可行性.md) |
 
 ## Repository layout
 
@@ -50,14 +49,12 @@ All take paths as `argv` arguments; no hardcoded paths.
 |---|---|
 | [uncramfs.py](tools/uncramfs.py) | Extract a cramfs image (for macOS, which lacks cramfs tools): `python3 tools/uncramfs.py <img> <outdir>` |
 | [xmfv_decode.py](tools/xmfv_decode.py) | Decode XMFV1001-obfuscated JSON (`/usr/jsons/*.json`): `python3 tools/xmfv_decode.py <src_dir> <dst_dir>` |
-| [dahua_fw_inspect.py](tools/dahua_fw_inspect.py) | Inspect Dahua V3 firmware: restore a `DH`-magic ZIP and extract it, or profile the `SS` encrypted container: `python3 tools/dahua_fw_inspect.py <fw.bin> [outdir]` |
 
 ### Not included in this repository
 
 To keep the repo small and avoid redistributing proprietary code, these are `.gitignore`d. They live only on the author's machine and are **regenerable** — the reports explain how:
 
 - **Firmware images** (`firmware/*.bin`) — available from the device / the OpenIPC/xmupdates mirror.
-- **Dahua firmware and unpacked files** (`dahua/firmware/`, `dahua/extract/`) — re-downloadable from Dahua's own server; URLs are in the report.
 - **Decompiled pseudocode** (`stock/decompiled/`, `openipc/decompiled_majestic/`) — regenerate with `rea decompile-all <bin> --provider ghidra` (Ghidra 12.2).
 - **Extracted filesystems** (`stock/rootfs/`, `stock/images/`, `openipc/rootfs/`, `openipc/rootfs.sqfs`, `openipc/zip/`).
 - **Reverse-engineered stock-`App` pseudocode and decoded config** (`stock/key_functions/*.c`, `stock/jsons_dec/*.json`) — derived from Xiongmai's proprietary binary; the reports already quote the relevant snippets inline, and `tools/xmfv_decode.py` reproduces the decoded JSON.
