@@ -12,10 +12,10 @@
 | Firmware platform | **Kant**, the same `V3.120.0000000.21.R` (2026-05-14) as stock | `updateSerial=IPC-HFW2633M-A-IL` maps to the `IPC-HX2XXX-Kant` firmware |
 | Sensor | **SC530AI** (inferred) | hwid field 4 is `C8`; randomcpu's hwid mapping |
 | Is the firmware encrypted? | **No**, the whole package is plaintext uImages; only the outer OTA is signed | unpacked and verified here (see §6) |
-| Secure Boot | **Likely not enforced:** the IPL only mentions Authenticate / CRC, with no visible mandatory RSA check | IPL strings `Verify CRC32`, `Authenticate image` — see §6 |
+| Secure Boot | ⚠️ **Confirmed on the device: enforced.** DH-Boot RSA-verifies the kernel/DTB, and there is no U-Boot console | UART boot log: `DH-BOOT_commonSwRsaVerify run successfully!` — see §7 |
 | Does OpenIPC support Infinity6C? | **Yes**, majestic streaming works | `br-ext-chip-sigmastar`: majestic is enabled in `ssc378qe`, `ssc377` and the other defconfigs |
 | Does OpenIPC have an SC530AI driver? | **Not on Infinity6C** (it has one on GK7205V500 / Goke), but the stock firmware ships a portable module | `sigmastar-osdrv-infinity6c` has no SC530AI; stock ships `sc530ai_MIPI.ko` + IQ (see §6) |
-| Flash it now? | **One step is missing:** port the SC530AI driver and IQ to OpenIPC; all the material for the port is in the stock firmware | see §4, §6 |
+| Flash it now? | ⚠️ **Heavily locked down.** Stock bootloader has no console, the kernel is signature-checked, and there is no UART shell. The only path is rewriting NAND via a CH341A ISP bridge, which lives or dies on the eFuse (the SC530AI driver is a lesser problem that only comes later) | see §7 |
 
 > The previous version of this report guessed Axera AX620E. That was wrong. The guess came from the international siblings of this model (Monet / Hugo platforms), and this China-market unit runs a different platform.
 
@@ -73,11 +73,11 @@ The offsets go past 32 MB and the IPL starts at 0x140000, so this is **likely SP
 | Item | Status | How to resolve |
 |---|---|---|
 | SC530AI driver and IQ on Infinity6C | not in OpenIPC, **but present in the stock firmware** | Rewrite the register sequence bound in the stock `sc530ai_MIPI.ko` and its IQ parameters into OpenIPC's `sigmastar-osdrv-infinity6c` sensor-bin format; or contribute it upstream |
-| Secure Boot | **likely not enforced** (pending a UART check) | See §6; a UART log finally shows whether the U-Boot console is blocked |
-| GPIOs: IR LED, white light | **found** | See §6: IR = GPIO13, white = GPIO14, active high |
+| Secure Boot | ⚠️ **confirmed on the device: enforced** (UART verified, see §7) | DH-Boot runs RSA verification, no console; the stock paths are all closed |
+| GPIOs: IR LED, white light | **found and verified on the device** | DTB + boot log agree: IR = GPIO13, white = GPIO14 (PWM1), active high |
 | IR-cut (ICR) pin | not in the DTB; driven by the app | Recover it from `sonia` and `icr_para.bin` when needed |
 | Flash type and layout | **confirmed:** SPI NAND, partition table in §6 | — |
-| U-Boot console / flashing path | unknown | UART; OpenIPC documents a SigmaStar TFTP flashing procedure |
+| U-Boot console / flashing path | ⚠️ **no console** (verified on the device) | The TFTP path is unusable; only a CH341A ISP bridge rewriting NAND remains — see §7 |
 
 ## 6. Kant firmware teardown (confirmed)
 
@@ -98,11 +98,13 @@ After downloading `General_IPC-HX2XXX-Kant_…V3.120.0000000.21.R.260514.bin` (S
 
   There is A/B redundancy (backdtb / backkernel / backromfs), so a flash can keep a fallback copy.
 
-### Secure Boot (first read: not enforced)
+### Secure Boot (static first read — later disproved)
 
-- The IPL strings are only `-Authenticate image`, `Verify CRC32 Header failed!`, `Verify CRC32 failed!`, `Checksum OK/NG` — this looks like a **CRC integrity check**, not an enforced signature check.
-- After the IPL image body (`size` field `0x9a90`) comes low-entropy padding (2.6 bits/byte) and `0xff`, with **no appended RSA signature block** (Monet's `sign.img` is 256 bytes; the Kant `sign.img` is only 128 bytes and belongs to the outer OTA, not the boot ROM).
-- This resembles the "bypassable signature check" conclusion on the Xiongmai G5SF, but a **UART log is the final word** on whether the boot ROM enforces an eFuse public key. Until the boot log is seen, treat it as "probably flashable, not yet proven".
+> ⚠️ This subsection is the **static first read taken while downloading the firmware, and its conclusion is wrong.** The live UART boot log proves Secure Boot is enforced. See **§7** for the on-device result. It is kept only to explain why the first guess was wrong.
+
+- At the time, only the IPL strings `-Authenticate image`, `Verify CRC32 …`, `Checksum OK/NG` were visible, which was mistaken for a CRC-only check.
+- No appended RSA signature block was seen after the IPL image either, reinforcing the wrong "not enforced" read.
+- Why it was wrong: the RSA verification is not in the IPL but one stage later, in **DH-Boot (U-Boot)** — invisible to a static look at the IPL. Only the full boot chain is conclusive, which is exactly what the UART gave.
 
 ### Lamp GPIOs (from the DTB `lampinfo`)
 
@@ -126,6 +128,70 @@ The stock firmware carries the full sensor support for this exact camera, which 
 - There are also `.ko` modules for several sibling sensors (sc533hai, sc431hai, sc430ai, sc835hai, sc830ai, sc223AP, SC200ai…) that can serve as porting templates.
 
 Rewriting this `.ko`'s register init sequence and the IQ parameters into OpenIPC's `sigmastar-osdrv-infinity6c` sensor-bin / ini format is what makes majestic produce an image.
+
+## 7. On-device UART verification and the flashing path (2026-12-23)
+
+A UART hook-up (CH343 adapter, 115200 8N1) captured the full boot log, which disproved the static first read in §6.
+
+### UART pads
+
+A row of 4 holes along the top edge of the board (above the `H5` / `JSP1` silkscreen). Measured: **the 3rd hole counting from the square-pad end = GND; the other three idle at 3.3V.** By the Dahua module convention and the measurement, the order is:
+
+```
+[ far-left ] [    ] [    ] [ square · right ]
+    VCC       GND   TX/RX      TX/RX
+```
+
+- **Far-left = VCC 3.3V (do not connect)**, next = GND, the two right holes = TX/RX.
+- GND + TX alone is enough to read the log; add RX to type. RX is verified to work — the camera receives bytes sent to it.
+
+### Key evidence in the boot log
+
+```
+U-Boot 2015.01-svn17416 (Aug 03 2025), Build: …Kant_linux…   Version: I6C#…
+[FLASH] mfr_id = 0xe5, dev_id = 0x71   128 MiB          ← ESMT SPI NAND 128MB
+DH-BOOT_commonSwRsaVerify run successfully!   ← appears 4×, RSA verification is running
+check secure dtb success                        ← the DTB is signature-checked too
+init lampinfo, get lamp0 pwmId [1], pinNum [14] ← white/IR LED = GPIO14 / PWM1 (single lamp)
+bootm … ## Booting kernel …  Starting kernel …  ← nothing from the kernel after this
+```
+
+**Conclusion: the stock bootloader is heavily locked down**
+1. **Secure Boot enforced:** DH-Boot RSA-verifies the kernel/DTB and passes → it will not load an unsigned OpenIPC kernel.
+2. **No U-Boot console:** boot shows **no** `Hit any key` countdown and no prompt. Spamming `Ctrl+C` (the camera does receive it — `^C` is interleaved in the log) does not interrupt → the console is compiled out (bootdelay=0).
+3. **No UART shell:** nothing is printed after `Starting kernel` → the kernel console is disabled, so there is no UART root (unlike the Xiongmai G5SF).
+
+### OpenIPC flashing path: only the CH341A ISP bridge remains
+
+Infinity6C has **no** fastboot/EDL-style "USB download mode." OpenIPC's SigmaStar recovery goes through the SoC's **ISP / debug I2C interface** (the same PM_UART pins), using a **CH341A** as the bridge with `microsnander` to **read/write the SPI-NAND directly**, bypassing U-Boot.
+
+| CH341A | camera pad |
+|---|---|
+| SDA | TX (ISP pin 5) |
+| SCL | RX (ISP pin 6) |
+| GND | GND |
+
+ISP I2C addresses: `0x49` (MStar ISP), `0x59` (Debug).
+
+**This step doubles as the zero-risk eFuse test:** if the hardware secure-boot eFuse is blown, the ISP / debug interface is usually locked off and will not respond.
+
+```
+sudo ./microsnander -m sigmastar -i -q     # is the bridge at 0x49
+sudo ./microsnander -m sigmastar -i        # detect the flash
+sudo ./microsnander -m sigmastar -r backup.bin   # full backup (read-only, won't brick)
+```
+
+- **Flash detected** → ISP open → the eFuse is probably not blown → there is a path: back up, then write OpenIPC's U-Boot into the UBOOT partition (the boot log shows IPL_CUST loads U-Boot with **only `Checksum OK`, no RSA**, so replacing U-Boot should shed DH-Boot's RSA layer — to be verified after writing).
+- **No response** → ISP locked → the eFuse is almost certainly blown → OpenIPC is essentially impossible.
+
+**Caveats**
+- Usable bridge: the **CH341 family (CH341A / CH341T)**. The user has a **CH341T** board (WCH CH341T, with `5V/3.3` and `I2C/TTL` jumpers), which is enough for ISP: set the green jumper to **3.3V** and the yellow jumper to **I2C**; measure VCC-GND = 3.3V before touching the camera. The earlier **CH343 USB-TTL cannot** do this (plain serial, not an I2C bridge).
+- ⚠️ The voltage must be **3.3V**; 5V SDA/SCL will damage the SoC UART pins.
+- Wiring: board **SDA→camera TX**, **SCL→camera RX**, **GND→GND**; VCC left unconnected.
+- `microsnander` runs on **Linux** (needs the `ch341` driver); this host is macOS, so this route needs a Linux box / Raspberry Pi. In I2C mode the CH341T enumerates as a programmer device (`lsusb` ~ `1a86:5512`). The CH341T works the same way as the CH341A and will probably do; only if `microsnander` rejects it is a CH341A needed.
+- Secondary fallback: some SigmaStar boot ROMs fall back to SD boot when the IPL is broken (requires shorting a flash pin), but this is undocumented for the SSC378Q and is riskier.
+
+Reference: [OpenIPC wiki — SigmaStar unbrick](https://github.com/OpenIPC/wiki/blob/master/en/sigmastar-unbrick.md)
 
 ## 5. Monet firmware analysis (kept for reference)
 

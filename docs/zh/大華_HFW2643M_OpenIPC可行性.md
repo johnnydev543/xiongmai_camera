@@ -12,10 +12,10 @@
 | 韌體平台 | **Kant**，跟原廠 `V3.120.0000000.21.R`（2026-05-14）是同一版 | `updateSerial=IPC-HFW2633M-A-IL`，對應 `IPC-HX2XXX-Kant` 韌體 |
 | Sensor | **SC530AI**（推論） | hwid 第 4 欄 `C8`，randomcpu 依 hwid 對照的結果 |
 | 韌體有加密嗎？ | **沒有**，整包都是明文 uImage，只有外層簽章 | 已自行解包驗證（見第 6 節） |
-| Secure Boot | **推測沒強制**：IPL 只提 Authenticate／CRC，沒看到強制 RSA 驗證 | IPL 字串含 `Verify CRC32`、`Authenticate image`，見第 6 節 |
+| Secure Boot | ⚠️ **實機確認：強制**。DH-Boot 對 kernel/DTB 做 RSA 驗證，且無 U-Boot console | UART 開機 log：`DH-BOOT_commonSwRsaVerify run successfully!`，見第 7 節 |
 | OpenIPC 支援 Infinity6C 嗎？ | **支援**，majestic 串流可以用 | `br-ext-chip-sigmastar`：`ssc378qe`、`ssc377` 等 defconfig 都啟用 majestic |
 | OpenIPC 有 SC530AI 驅動嗎？ | **Infinity6C 上沒有**（GK7205V500／Goke 上有），但原廠韌體裡有可移植的模組 | `sigmastar-osdrv-infinity6c` 未含 SC530AI；原廠有 `sc530ai_MIPI.ko` + IQ（見第 6 節） |
-| 現在能刷嗎？ | **缺一步**：把 SC530AI 驅動和 IQ 移植到 OpenIPC；移植所需素材都在原廠韌體裡 | 見第 4、6 節 |
+| 現在能刷嗎？ | ⚠️ **鎖得很緊**。原廠 bootloader 無 console、kernel 強制簽章、UART 無 shell。唯一路徑是 CH341A 走 ISP bridge 改寫 NAND，成敗賭 eFuse（SC530AI 驅動是之後才會遇到的次要問題） | 見第 7 節 |
 
 > 前一版報告推測是 Axera AX620E，那是錯的。那個推論來自同型號的國際版（Monet／Hugo 平台），而你這台內銷版走的是不同的平台。
 
@@ -73,11 +73,11 @@ updateSerialCloudUpgrade=IPC-HFW2633M-A-IL:01:02:13:C8:62:00:01:10:01:00:00:4B0:
 | 項目 | 狀態 | 怎麼解決 |
 |---|---|---|
 | SC530AI 在 Infinity6C 上的驅動和 IQ | OpenIPC 沒有，**原廠韌體裡有** | 把原廠 `sc530ai_MIPI.ko` 綁的暫存器序列與 IQ 參數，改寫成 OpenIPC `sigmastar-osdrv-infinity6c` 的 sensor bin 格式；或貢獻回上游 |
-| Secure Boot | **推測沒強制**（待 UART 最終確認） | 見第 6 節；最終看 UART log 有沒有擋 U-Boot console |
-| GPIO：紅外燈、白光燈 | **已找到** | 見第 6 節：IR = GPIO13、白光 = GPIO14，active high |
+| Secure Boot | ⚠️ **實機確認：強制**（UART 已驗，見第 7 節） | DH-Boot 跑 RSA 驗證、無 console；原廠路徑全堵死 |
+| GPIO：紅外燈、白光燈 | **已找到並實機確認** | DTB + 開機 log 一致：IR = GPIO13、白光 = GPIO14（PWM1），active high |
 | IR-cut（ICR）腳位 | DTB 沒列，由 app 控 | 要時再從 `sonia` 和 `icr_para.bin` 反推 |
 | Flash 類型和分區 | **已確認**：SPI NAND，分區表見第 6 節 | — |
-| U-Boot console／刷機路徑 | 未知 | UART；OpenIPC 有 SigmaStar 的 TFTP 刷機流程 |
+| U-Boot console／刷機路徑 | ⚠️ **無 console**（實機確認） | TFTP 路徑不可行；只剩 CH341A ISP bridge 改寫 NAND，見第 7 節 |
 
 ## 6. Kant 韌體拆解結果（已確認）
 
@@ -98,11 +98,13 @@ updateSerialCloudUpgrade=IPC-HFW2633M-A-IL:01:02:13:C8:62:00:01:10:01:00:00:4B0:
 
   有 A/B 備援（backdtb／backkernel／backromfs），刷機可保留一份回退。
 
-### Secure Boot（初步判斷：沒強制）
+### Secure Boot（靜態初判，已被實機推翻）
 
-- IPL 內字串只有 `-Authenticate image`、`Verify CRC32 Header failed!`、`Verify CRC32 failed!`、`Checksum OK/NG`，看起來是 **CRC 完整性檢查**，不是強制的簽章驗證。
-- IPL 影像本體（`size` 欄位 `0x9a90`）之後是低 entropy 的 padding（2.6 bits/byte）加 `0xff`，**沒有附加的 RSA 簽章區塊**（Monet 的 `sign.img` 是 256 bytes；這裡的 `sign.img` 只有 128 bytes，且對應外層 OTA 而非 bootROM）。
-- 這跟雄邁 G5SF「簽章檢查可繞過」的結論類似，但 **最終要靠 UART** 看 BootROM 是否吃了 eFuse 裡的公鑰。在沒看到開機 log 前，當作「很可能可刷、但尚未證實」。
+> ⚠️ 這一小節是**下載韌體時的靜態初判，結論錯誤**。實機 UART 證明 Secure Boot 有強制。完整實機結果見**第 7 節**。保留這段只為說明當初為何判斷錯。
+
+- 當時只看到 IPL 字串有 `-Authenticate image`、`Verify CRC32 …`、`Checksum OK/NG`，誤以為只做 CRC。
+- 也沒在 IPL 映像後面看到附加的 RSA 簽章區塊，進一步誤判為「沒強制」。
+- 錯在哪：RSA 驗證不是在 IPL、而是在**下一層的 DH-Boot（U-Boot）**做的，靜態看 IPL 當然看不到。要看完整開機鏈才準——這正是後來接 UART 的價值。
 
 ### 燈光 GPIO（從 DTB `lampinfo` 取得）
 
@@ -126,6 +128,70 @@ updateSerialCloudUpgrade=IPC-HFW2633M-A-IL:01:02:13:C8:62:00:01:10:01:00:00:4B0:
 - 另有同系多顆 sensor 的 `.ko`（sc533hai、sc431hai、sc430ai、sc835hai、sc830ai、sc223AP、SC200ai…），可當移植範本。
 
 把這組 `.ko` 的暫存器初始化序列與 IQ 參數，改寫成 OpenIPC `sigmastar-osdrv-infinity6c` 的 sensor bin／ini 格式，就能讓 majestic 出圖。
+
+## 7. UART 實機驗證與刷機路徑（2026-12-23）
+
+接上 UART（CH343 轉接板，115200 8N1）抓到完整開機 log，推翻了第 6 節的靜態初判。
+
+### UART 接點
+
+板子最上緣一排 4 孔（`H5`／`JSP1` 絲印上方）。實測：**方形孔那端數來第 3 孔 = GND，其餘三孔待機都是 3.3V**。對照大華模組慣例與實測，腳序為：
+
+```
+[ 最左 ] [    ] [    ] [方形·右]
+  VCC     GND   TX/RX   TX/RX
+```
+
+- **最左 = VCC 3.3V（不要接）**、左二 = GND、右邊兩孔 = TX/RX。
+- 只接 GND + TX 即可讀 log；要打字再接 RX（已驗證 RX 可收，相機會收到送入的字元）。
+
+### 開機 log 關鍵證據
+
+```
+U-Boot 2015.01-svn17416 (Aug 03 2025), Build: …Kant_linux…   Version: I6C#…
+[FLASH] mfr_id = 0xe5, dev_id = 0x71   128 MiB          ← ESMT SPI NAND 128MB
+DH-BOOT_commonSwRsaVerify run successfully!   ← 出現 4 次，RSA 驗證在跑
+check secure dtb success                        ← DTB 也被簽章檢查
+init lampinfo, get lamp0 pwmId [1], pinNum [14] ← 白/IR 燈 = GPIO14 / PWM1（單燈）
+bootm … ## Booting kernel …  Starting kernel …  ← 之後無 kernel 訊息
+```
+
+**結論：原廠 bootloader 鎖得很緊**
+1. **Secure Boot 強制**：DH-Boot 對 kernel/DTB 做 RSA 驗證並通過 → 不會載入未簽章的 OpenIPC kernel。
+2. **無 U-Boot console**：開機**沒有** `Hit any key` 倒數、沒有提示字元。狂送 `Ctrl+C`（相機確實有收到，log 裡夾著 `^C`）也無法中斷 → console 被編譯掉（bootdelay=0）。
+3. **無 UART shell**：`Starting kernel` 之後完全無輸出 → kernel console 被關，拿不到 UART root（和雄邁 G5SF 不同）。
+
+### OpenIPC 刷機路徑：只剩 CH341A ISP bridge
+
+Infinity6C **沒有** fastboot/EDL 式的「USB 下載模式」。OpenIPC 在 SigmaStar 上的救援是走晶片的 **ISP／debug I2C 介面**（就是 PM_UART 那兩支腳），用 **CH341A** 當 bridge、配 `microsnander` **直接讀寫 SPI-NAND**，繞過 U-Boot。
+
+| CH341A | 相機 pad |
+|---|---|
+| SDA | TX（ISP pin5） |
+| SCL | RX（ISP pin6） |
+| GND | GND |
+
+ISP I2C 位址：`0x49`（MStar ISP）、`0x59`（Debug）。
+
+**這一步同時是零風險的 eFuse 判定**：若硬體 secure-boot eFuse 被燒，ISP／debug 介面通常會一併被鎖、不回應。
+
+```
+sudo ./microsnander -m sigmastar -i -q     # bridge 是否在 0x49
+sudo ./microsnander -m sigmastar -i        # 偵測 flash
+sudo ./microsnander -m sigmastar -r backup.bin   # 整顆備份（唯讀，不變磚）
+```
+
+- **偵測到 flash** → ISP 開 → eFuse 很可能沒燒 → 有路：備份後把 OpenIPC 的 U-Boot 寫進 UBOOT 分區（開機 log 顯示 IPL_CUST 載 U-Boot **只 `Checksum OK`、無 RSA**，故換掉 U-Boot 即可甩掉 DH-Boot 的 RSA 層——此點待寫入後驗證）。
+- **無回應** → ISP 被鎖 → 幾乎確定 eFuse 燒了 → OpenIPC 基本無解。
+
+**注意事項**
+- 可用的 bridge：**CH341 家族（含 CH341A / CH341T）**。使用者手上有一片 **CH341T** 板（WCH CH341T，附 `5V/3.3` 與 `I2C/TTL` 兩個跳線），足以做 ISP：綠跳線設 **3.3V**、黃跳線設 **I2C**；接相機前先量 VCC-GND = 3.3V。先前的 **CH343 USB-TTL 不能**做（純序列埠）。
+- ⚠️ 電壓務必 **3.3V**，5V 的 SDA/SCL 會燒 SoC UART 腳。
+- 接線：板 **SDA→相機 TX**、**SCL→相機 RX**、**GND→GND**，VCC 不接。
+- `microsnander` 跑在 **Linux**（需 `ch341` 驅動）；本機是 macOS，這條路要用 Linux 機器／樹莓派。切到 I2C 模式後 CH341T 會以 programmer 裝置枚舉（`lsusb` 約 `1a86:5512`）。CH341T 原理與 CH341A 相同、機率可用；若 `microsnander` 不認才需改用 CH341A。
+- 次要備案：部分 SigmaStar BootROM 在 IPL 損壞時會 fallback SD 開機（需短接 flash 腳），但 SSC378Q 無文件、風險較高。
+
+參考：[OpenIPC wiki — SigmaStar unbrick](https://github.com/OpenIPC/wiki/blob/master/en/sigmastar-unbrick.md)
 
 ## 5. Monet 韌體分析（保留作參考）
 
