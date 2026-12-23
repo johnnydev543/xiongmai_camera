@@ -188,7 +188,9 @@ sudo ./microsnander -m sigmastar -r backup.bin   # 整顆備份（唯讀，不�
 - 可用的 bridge：**CH341 家族（含 CH341A / CH341T）**。使用者手上有一片 **CH341T** 板（WCH CH341T，附 `5V/3.3` 與 `I2C/TTL` 兩個跳線），足以做 ISP：綠跳線設 **3.3V**、黃跳線設 **I2C**；接相機前先量 VCC-GND = 3.3V。先前的 **CH343 USB-TTL 不能**做（純序列埠）。
 - ⚠️ 電壓務必 **3.3V**，5V 的 SDA/SCL 會燒 SoC UART 腳。
 - 接線：板 **SDA→相機 TX**、**SCL→相機 RX**、**GND→GND**，VCC 不接。
-- `microsnander` 跑在 **Linux**（需 `ch341` 驅動）；本機是 macOS，這條路要用 Linux 機器／樹莓派。切到 I2C 模式後 CH341T 會以 programmer 裝置枚舉（`lsusb` 約 `1a86:5512`）。CH341T 原理與 CH341A 相同、機率可用；若 `microsnander` 不認才需改用 CH341A。
+- ⚠️ **只能在 Linux 跑**：`microsnander` 直接走 Linux usbfs（**不需驅動、不需 libusb**），官方明寫 **Windows／macOS 不支援**。SigmaStar ISP 模式**連 Android App 和 web 模式都不支援**，只有 Linux 命令列能跑。本機是 macOS，所以這一步必須在 **Linux 實體機或樹莓派** 上做（VM 要能 USB passthrough，較麻煩）。
+- 不用編譯，下載官方**靜態執行檔**即可：x86_64 PC → [`microsnander-linux-x86_64`](https://github.com/OpenIPC/microsnander/releases/latest/download/microsnander-linux-x86_64)；32-bit ARM／樹莓派 → [`microsnander-linux-arm`](https://github.com/OpenIPC/microsnander/releases/latest/download/microsnander-linux-arm)。
+- 實測（2026-12-23）：使用者的 CH341T 切到 I2C 後，在 macOS 上已枚舉為 `1a86:5512`（即 CH341 programmer 模式），`microsnander` 會當成 CH341A 處理，可用。bridge 第一次不回應時，**把相機斷電重上電**再試常會通（官方提示）。
 - 次要備案：部分 SigmaStar BootROM 在 IPL 損壞時會 fallback SD 開機（需短接 flash 腳），但 SSC378Q 無文件、風險較高。
 
 參考：[OpenIPC wiki — SigmaStar unbrick](https://github.com/OpenIPC/wiki/blob/master/en/sigmastar-unbrick.md)
